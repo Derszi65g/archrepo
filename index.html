@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>archrepo — Arch Linux Repository</title>
+  <style>
+    :root { color-scheme: dark light; }
+    body { font-family: system-ui, sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    pre { background: #1e1e2e; color: #cdd6f4; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { text-align: left; padding: 0.6rem; border-bottom: 1px solid #8884; }
+    code { font-family: ui-monospace, monospace; }
+    .meta { opacity: 0.75; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>archrepo <small>(x86_64)</small></h1>
+  <p class="meta">Actualizado: 2026-12-08 18:23 UTC · Total de paquetes: 7</p>
+
+  <h2>Configuración en <code>/etc/pacman.conf</code></h2>
+  <pre><code>[archrepo]
+SigLevel = Optional TrustAll
+Server = https://derszi65g.github.io/archrepo/$arch</code></pre>
+  
+
+  <h2>Paquetes disponibles</h2>
+  <table>
+    <thead>
+      <tr><th>Paquete</th><th>Versión</th><th>Descripción</th><th>Tamaño</th><th>Firmado</th><th>Archivo</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>jmtpfs</strong></td><td><code>0.5-3</code></td><td>FUSE and libmtp based filesystem for accessing MTP (Media Transfer Protocol) devices</td><td>48.7 KiB</td><td>No</td><td><a href="x86_64/jmtpfs-0.5-3-x86_64.pkg.tar.zst">Descargar</a></td></tr><tr><td><strong>lib32-sdl2-compat</strong></td><td><code>2.32.74-1</code></td><td>An SDL2 compatibility layer that uses SDL3 behind the scenes - 32-bit</td><td>124.5 KiB</td><td>No</td><td><a href="x86_64/lib32-sdl2-compat-2.32.74-1-x86_64.pkg.tar.zst">Descargar</a></td></tr><tr><td><strong>openvpn-update-resolv-conf-git</strong></td><td><code>r46.2485e9d-1</code></td><td>OpenVPN Update resolvconf</td><td>3.7 KiB</td><td>No</td><td><a href="x86_64/openvpn-update-resolv-conf-git-r46.2485e9d-1-any.pkg.tar.zst">Descargar</a></td></tr><tr><td><strong>sixpair</strong></td><td><code>1.8-4</code></td><td>Associate PS3 Sixaxis controller to system bluetoothd via USB</td><td>9.1 KiB</td><td>No</td><td><a href="x86_64/sixpair-1.8-4-x86_64.pkg.tar.zst">Descargar</a></td></tr><tr><td><strong>smem</strong></td><td><code>1.5-8</code></td><td>Generate reports on memory usage.</td><td>13.2 KiB</td><td>No</td><td><a href="x86_64/smem-1.5-8-x86_64.pkg.tar.zst">Descargar</a></td></tr><tr><td><strong>xbps</strong></td><td><code>0.60.7-1</code></td><td>The X Binary Package System from Void Linux. Don&#x27;t use it instead of Arch&#x27;s &#x27;pacman&#x27;.</td><td>274.5 KiB</td><td>No</td><td><a href="x86_64/xbps-0.60.7-1-x86_64.pkg.tar.zst">Descargar</a></td></tr><tr><td><strong>xwinwrap-git</strong></td><td><code>r20.539fc47-1</code></td><td>Fork of XwinWrap from takase1121 on GitHub</td><td>11.1 KiB</td><td>No</td><td><a href="x86_64/xwinwrap-git-r20.539fc47-1-x86_64.pkg.tar.zst">Descargar</a></td></tr>
+    </tbody>
+  </table>
+</body>
+</html>
