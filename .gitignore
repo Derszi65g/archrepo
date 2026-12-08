@@ -1,0 +1,24 @@
+# Artefactos de compilación locales
+out/
+build/
+repo_staging/
+*.pkg.tar.*
+*.db
+*.db.*
+*.files
+*.files.*
+
+# Archivos temporales de makepkg dentro de pkgbuilds/
+pkgbuilds/*/src/
+pkgbuilds/*/pkg/
+pkgbuilds/*/*.tar.*
+pkgbuilds/*/*.tgz
+pkgbuilds/*/*.zip
+pkgbuilds/*/*.sig
+pkgbuilds/*/*.log
+
+# Claves privadas (NUNCA subir a git)
+*.key
+*.priv
+private*.asc
+keys/private*

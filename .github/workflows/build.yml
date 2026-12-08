@@ -1,0 +1,269 @@
+name: Build & Publish Arch Repo
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'pkgbuilds/**'
+      - 'repo.conf'
+      - 'scripts/build-pkg.sh'
+      - 'scripts/update-repo.sh'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: 'Paquetes a compilar separados por coma (vacío = todos)'
+        required: false
+        default: ''
+      rebuild_all:
+        description: 'Reconstruir todos desde cero (descarta paquetes existentes en el repo)'
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    # Cada domingo a las 04:00 UTC recompila automáticamente paquetes *-git
+    - cron: '0 4 * * 0'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: archrepo-build
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Descubrir paquetes y configuración
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.meta.outputs.packages }}
+      has_packages: ${{ steps.meta.outputs.has_packages }}
+      repo_name: ${{ steps.meta.outputs.repo_name }}
+      arch: ${{ steps.meta.outputs.arch }}
+      publish_target: ${{ steps.meta.outputs.publish_target }}
+      cpu_march: ${{ steps.meta.outputs.cpu_march }}
+      enable_multilib: ${{ steps.meta.outputs.enable_multilib }}
+      keep_existing: ${{ steps.meta.outputs.keep_existing }}
+      packager: ${{ steps.meta.outputs.packager }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cargar repo.conf y descubrir paquetes
+        id: meta
+        env:
+          VAR_REPO_NAME: ${{ vars.REPO_NAME }}
+          VAR_ARCH: ${{ vars.ARCH }}
+          VAR_PUBLISH_TARGET: ${{ vars.PUBLISH_TARGET }}
+          VAR_CPU_MARCH: ${{ vars.CPU_MARCH }}
+          VAR_ENABLE_MULTILIB: ${{ vars.ENABLE_MULTILIB }}
+          VAR_KEEP_EXISTING: ${{ vars.KEEP_EXISTING }}
+          VAR_PACKAGER: ${{ vars.PACKAGER }}
+        run: |
+          set -euo pipefail
+          source repo.conf
+
+          # Permitir sobrescritura agnóstica desde GitHub Repository Variables
+          REPO_NAME="${VAR_REPO_NAME:-${REPO_NAME:-${GITHUB_REPOSITORY##*/}}}"
+          ARCH="${VAR_ARCH:-${ARCH:-x86_64}}"
+          PUBLISH_TARGET="${VAR_PUBLISH_TARGET:-${PUBLISH_TARGET:-pages}}"
+          CPU_MARCH="${VAR_CPU_MARCH:-${CPU_MARCH:-x86-64}}"
+          ENABLE_MULTILIB="${VAR_ENABLE_MULTILIB:-${ENABLE_MULTILIB:-true}}"
+          KEEP_EXISTING="${VAR_KEEP_EXISTING:-${KEEP_EXISTING:-true}}"
+          PACKAGER="${VAR_PACKAGER:-${PACKAGER:-${GITHUB_REPOSITORY_OWNER} <${GITHUB_REPOSITORY_OWNER}@users.noreply.github.com>}}"
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ -n "${{ inputs.packages }}" ]; then
+              PKGS_JSON="$(bash scripts/discover.sh list "${{ inputs.packages }}")"
+            else
+              PKGS_JSON="$(bash scripts/discover.sh all)"
+            fi
+            if [ "${{ inputs.rebuild_all }}" = "true" ]; then
+              KEEP_EXISTING="false"
+            fi
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            PKGS_JSON="$(bash scripts/discover.sh git-only)"
+          else
+            PKGS_JSON="$(bash scripts/discover.sh changed "${{ github.event.before }}" "${{ github.sha }}")"
+          fi
+
+          HAS_PKGS="false"
+          if [ "$PKGS_JSON" != "[]" ]; then
+            HAS_PKGS="true"
+          fi
+
+          {
+            echo "packages=${PKGS_JSON}"
+            echo "has_packages=${HAS_PKGS}"
+            echo "repo_name=${REPO_NAME}"
+            echo "arch=${ARCH}"
+            echo "publish_target=${PUBLISH_TARGET}"
+            echo "cpu_march=${CPU_MARCH}"
+            echo "enable_multilib=${ENABLE_MULTILIB}"
+            echo "keep_existing=${KEEP_EXISTING}"
+            echo "packager=${PACKAGER}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Repo: ${REPO_NAME} (${ARCH}) | Target: ${PUBLISH_TARGET} | March: ${CPU_MARCH}"
+          echo "Paquetes seleccionados: ${PKGS_JSON}"
+
+  build:
+    name: Compilar ${{ matrix.package }}
+    needs: discover
+    if: needs.discover.outputs.has_packages == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.discover.outputs.packages) }}
+    container:
+      image: archlinux:multilib-devel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compilar paquete
+        env:
+          ENABLE_MULTILIB: ${{ needs.discover.outputs.enable_multilib }}
+          CPU_MARCH: ${{ needs.discover.outputs.cpu_march }}
+          PACKAGER: ${{ needs.discover.outputs.packager }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          bash scripts/build-pkg.sh "pkgbuilds/${{ matrix.package }}" "out/${{ matrix.package }}"
+
+      - name: Subir artefacto compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.package }}
+          path: out/${{ matrix.package }}/*
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    name: Actualizar DB y publicar repositorio
+    needs: [discover, build]
+    if: always() && needs.discover.outputs.has_packages == 'true' && (needs.build.result == 'success' || needs.build.result == 'failure')
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar herramientas de publicación
+        run: |
+          pacman -Sy --noconfirm --needed git python gnupg github-cli
+
+      - name: Descargar paquetes recién compilados
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          merge-multiple: true
+          path: new_pkgs
+
+      - name: Restaurar paquetes existentes (modo incremental)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ needs.discover.outputs.arch }}
+          PUBLISH_TARGET: ${{ needs.discover.outputs.publish_target }}
+          KEEP_EXISTING: ${{ needs.discover.outputs.keep_existing }}
+        run: |
+          set -euo pipefail
+          mkdir -p "repo_staging/${ARCH}"
+          if [ "$KEEP_EXISTING" != "true" ]; then
+            echo "==> Reconstrucción limpia solicitada (no se restauran paquetes previos)."
+            exit 0
+          fi
+
+          if [ "$PUBLISH_TARGET" = "pages" ] || [ "$PUBLISH_TARGET" = "both" ]; then
+            echo "==> Intentando restaurar rama gh-pages existente..."
+            if git clone --depth 1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" prev_pages 2>/dev/null; then
+              if [ -d "prev_pages/${ARCH}" ]; then
+                cp -a "prev_pages/${ARCH}/"*.pkg.tar.zst* "repo_staging/${ARCH}/" 2>/dev/null || true
+              fi
+            else
+              echo "    (No existe rama gh-pages previa todavía)"
+            fi
+          elif [ "$PUBLISH_TARGET" = "releases" ]; then
+            echo "==> Intentando restaurar assets previos del Release '${ARCH}'..."
+            gh release download "$ARCH" --dir "repo_staging/${ARCH}" --pattern "*.pkg.tar.zst*" 2>/dev/null || echo "    (No existe Release previo todavía)"
+          fi
+
+      - name: Actualizar base de datos pacman e índice HTML
+        env:
+          REPO_NAME: ${{ needs.discover.outputs.repo_name }}
+          ARCH: ${{ needs.discover.outputs.arch }}
+          PUBLISH_TARGET: ${{ needs.discover.outputs.publish_target }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pkgs=(new_pkgs/*.pkg.tar.zst)
+          if [ ${#pkgs[@]} -eq 0 ]; then
+            echo "Error: ningún paquete se compiló correctamente; se aborta la publicación." >&2
+            exit 1
+          fi
+
+          OWNER="${GITHUB_REPOSITORY_OWNER}"
+          REPO_SLUG="${GITHUB_REPOSITORY##*/}"
+          if [ "$PUBLISH_TARGET" = "releases" ]; then
+            PUBLIC_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download"
+          else
+            PUBLIC_URL="https://${OWNER,,}.github.io/${REPO_SLUG}"
+          fi
+
+          bash scripts/update-repo.sh "$REPO_NAME" "$ARCH" repo_staging new_pkgs "$PUBLIC_URL"
+
+      - name: Publicar en GitHub Pages (rama gh-pages huérfana)
+        if: needs.discover.outputs.publish_target == 'pages' || needs.discover.outputs.publish_target == 'both'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd repo_staging
+          touch .nojekyll
+          rm -rf .git
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Publish Arch repository ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
+
+      - name: Publicar en GitHub Releases (tag $ARCH)
+        if: needs.discover.outputs.publish_target == 'releases' || needs.discover.outputs.publish_target == 'both'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_NAME: ${{ needs.discover.outputs.repo_name }}
+          ARCH: ${{ needs.discover.outputs.arch }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$ARCH" >/dev/null 2>&1; then
+            gh release create "$ARCH" \
+              --title "${REPO_NAME} (${ARCH})" \
+              --notes "Repositorio precompilado de Arch Linux (${ARCH})."
+          fi
+
+          # Eliminar assets obsoletos que ya no estén en repo_staging/$ARCH
+          existing_assets="$(gh release view "$ARCH" --json assets --jq '.assets[].name' || true)"
+          for asset in $existing_assets; do
+            if [ ! -f "repo_staging/${ARCH}/${asset}" ] && [ "$asset" != "${REPO_NAME}.gpg" ]; then
+              echo "==> Eliminando asset obsoleto del release: ${asset}"
+              gh release delete-asset "$ARCH" "$asset" --yes || true
+            fi
+          done
+
+          # Subir archivos actualizados
+          files=(repo_staging/"${ARCH}"/*)
+          if [ -f "repo_staging/${REPO_NAME}.gpg" ]; then
+            files+=("repo_staging/${REPO_NAME}.gpg")
+          fi
+          gh release upload "$ARCH" "${files[@]}" --clobber

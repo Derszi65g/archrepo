@@ -1,0 +1,46 @@
+name: Check AUR Updates
+
+on:
+  schedule:
+    # Todos los lunes a las 06:00 UTC
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    name: Comprobar versiones en AUR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Consultar AUR RPC v5
+        id: check
+        run: |
+          set -euo pipefail
+          REPORT="$(bash scripts/check-updates.sh --markdown || true)"
+          if [ -n "$REPORT" ]; then
+            echo "$REPORT" > update_report.md
+            echo "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+            echo "has_updates=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Todos los paquetes están al día." >> "$GITHUB_STEP_SUMMARY"
+            echo "has_updates=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Crear o actualizar Issue de aviso
+        if: steps.check.outputs.has_updates == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TITLE="Actualizaciones disponibles en AUR"
+          EXISTING="$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --body-file update_report.md
+          else
+            gh issue create --title "$TITLE" --body-file update_report.md
+          fi
