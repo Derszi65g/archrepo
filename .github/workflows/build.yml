@@ -171,6 +171,7 @@ jobs:
       - name: Restaurar paquetes existentes (modo incremental)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           ARCH: ${{ needs.discover.outputs.arch }}
           PUBLISH_TARGET: ${{ needs.discover.outputs.publish_target }}
           KEEP_EXISTING: ${{ needs.discover.outputs.keep_existing }}
@@ -242,12 +243,15 @@ jobs:
         if: needs.discover.outputs.publish_target == 'releases' || needs.discover.outputs.publish_target == 'both'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           REPO_NAME: ${{ needs.discover.outputs.repo_name }}
           ARCH: ${{ needs.discover.outputs.arch }}
         run: |
           set -euo pipefail
           if ! gh release view "$ARCH" >/dev/null 2>&1; then
             gh release create "$ARCH" \
+              --repo "$GH_REPO" \
+              --target "${GITHUB_REF_NAME:-main}" \
               --title "${REPO_NAME} (${ARCH})" \
               --notes "Repositorio precompilado de Arch Linux (${ARCH})."
           fi
