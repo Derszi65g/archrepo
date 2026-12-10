@@ -50,7 +50,7 @@ cat > /etc/makepkg.conf.d/99-archrepo.conf <<EOF
 MAKEFLAGS="-j\$(nproc)"
 PACKAGER="${PACKAGER}"
 PKGEXT='.pkg.tar.zst'
-COMPRESSZST=(zstd -c -T0 --ultra -19 -)
+COMPRESSZST=(zstd -c -T0 -15 -)
 OPTIONS=(strip docs !libtool !staticlibs emptydirs zipman purge !debug lto)
 EOF
 

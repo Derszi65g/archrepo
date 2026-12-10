@@ -1,0 +1,38 @@
+# Maintainer: Dereck <145814859+Derszi65g@users.noreply.github.com>
+pkgname=helium-browser-bin
+pkgver=0.23.1.1
+pkgrel=1
+pkgdesc="Private, fast, and honest web browser based on Ungoogled Chromium (prebuilt binary)"
+arch=('x86_64')
+url="https://helium.computer"
+license=('GPL-3.0-only')
+depends=('gtk3' 'nss' 'alsa-lib' 'xdg-utils' 'libxss' 'libcups' 'libgcrypt'
+         'ttf-liberation' 'udev' 'dbus' 'libpulse' 'pciutils' 'libva'
+         'libffi' 'desktop-file-utils' 'hicolor-icon-theme')
+optdepends=('pipewire: WebRTC desktop sharing under Wayland'
+            'kdialog: native dialogs in Plasma'
+            'gtk4: --gtk-version=4 (better Wayland IME)'
+            'org.freedesktop.secrets: password storage on GNOME/Xfce'
+            'kwallet: KWallet support on Plasma')
+provides=('helium-browser')
+conflicts=('helium-browser')
+options=('!strip' '!lto' '!debug')
+source=("https://github.com/imputnet/helium-linux/releases/download/${pkgver}/helium-${pkgver}-x86_64_linux.tar.xz")
+sha256sums=('2c20396cfabe9d554503f6c754b7d646e015d9f260780b09565efd876c6c579d')
+
+package() {
+  cd "helium-${pkgver}-x86_64_linux"
+
+  # Todo el bundle (binario, wrapper, libs, locales, paks) va a lib/
+  install -dm755 "${pkgdir}/usr/lib/${pkgname}"
+  cp -a . "${pkgdir}/usr/lib/${pkgname}/"
+
+  # Lanzador oficial (el wrapper ya resuelve su propio directorio)
+  install -dm755 "${pkgdir}/usr/bin"
+  ln -s "/usr/lib/${pkgname}/helium-wrapper" "${pkgdir}/usr/bin/helium"
+
+  # .desktop e icono oficiales, sin parchear
+  install -Dm644 helium.desktop "${pkgdir}/usr/share/applications/helium.desktop"
+  install -Dm644 product_logo_256.png \
+    "${pkgdir}/usr/share/icons/hicolor/256x256/apps/helium.png"
+}
