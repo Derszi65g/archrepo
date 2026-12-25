@@ -138,11 +138,16 @@ jobs:
         run: |
           bash scripts/build-pkg.sh "pkgbuilds/${{ matrix.package }}" "out/${{ matrix.package }}"
 
+      - name: Empaquetar artefacto (evita errores por ':' en nombres con epoch)
+        run: |
+          set -euo pipefail
+          tar -cf "out/${{ matrix.package }}.tar" -C "out/${{ matrix.package }}" .
+
       - name: Subir artefacto compilado
         uses: actions/upload-artifact@v4
         with:
           name: pkg-${{ matrix.package }}
-          path: out/${{ matrix.package }}/*
+          path: out/${{ matrix.package }}.tar
           retention-days: 3
           if-no-files-found: error
 
@@ -167,6 +172,15 @@ jobs:
           pattern: pkg-*
           merge-multiple: true
           path: new_pkgs
+
+      - name: Desempaquetar artefactos descargados
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for archive in new_pkgs/*.tar; do
+            tar -xf "$archive" -C new_pkgs
+            rm -f "$archive"
+          done
 
       - name: Restaurar paquetes existentes (modo incremental)
         env:
