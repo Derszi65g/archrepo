@@ -17,13 +17,17 @@ ARCH_DIR="${STAGING_ROOT}/${ARCH}"
 mkdir -p "$ARCH_DIR"
 
 # 1. Copiar paquetes nuevos (y sus firmas) a ARCH_DIR
+#    Nota: GitHub Releases reemplaza ':' por '.' en nombres de assets (p.ej. epoch=1).
+#    Normalizamos ':' -> '.' antes de repo-add para que la DB coincida con la URL real.
 shopt -s nullglob
 new_files=("${NEW_PKGS_DIR}"/*.pkg.tar.zst)
 if [ ${#new_files[@]} -gt 0 ]; then
     echo "==> Integrando ${#new_files[@]} paquete(s) nuevo(s) en ${ARCH_DIR}"
     for f in "${new_files[@]}"; do
-        cp -f "$f" "$ARCH_DIR/"
-        [ -f "${f}.sig" ] && cp -f "${f}.sig" "$ARCH_DIR/"
+        base="$(basename "$f")"
+        safe_base="${base//:/\.}"
+        cp -f "$f" "${ARCH_DIR}/${safe_base}"
+        [ -f "${f}.sig" ] && cp -f "${f}.sig" "${ARCH_DIR}/${safe_base}.sig"
     done
 fi
 
